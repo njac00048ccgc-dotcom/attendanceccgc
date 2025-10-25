@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calaca City Global College - Login</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Poppins', sans-serif; }
+
+        :root {
+            --cs-maroon: #8B0000;
+            --entrep-yellow: #FFBF00;
+            --pa-green: #006400;
+            --ps-blue: #00008B;
+        }
+
+        .header-content {
+            transition: opacity 0.7s ease-in-out, transform 0.7s ease-in-out;
+        }
+
+        .header-content.fade-out {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        @keyframes fadeInDown {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fadeInDown { animation: fadeInDown 0.8s ease-out forwards; }
+
+        .btn-primary {
+            background-color: var(--dynamic-color, #1E40AF);
+            transition: background-color 0.5s ease, transform 0.2s ease;
+        }
+        .btn-primary:hover { transform: translateY(-2px); }
+        .btn-primary:active { transform: translateY(0); }
+
+        @keyframes gradientAnimation {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .animated-gradient {
+            background: linear-gradient(-45deg, var(--entrep-yellow), var(--cs-maroon), var(--ps-blue), var(--pa-green));
+            background-size: 400% 400%;
+            animation: gradientAnimation 18s ease infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255,255,255,0.4); }
+            50% { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(255,255,255,0); }
+        }
+        .animate-pulse-slow { animation: pulse 2.5s infinite ease-in-out; }
+    </style>
+</head>
+
+<body class="bg-gray-100">
+<div id="notification-container" class="fixed top-5 right-5 z-[100] space-y-2"></div>
+
+<header id="live-header" class="w-full h-screen absolute top-0 left-0 overflow-hidden -z-10 animated-gradient">
+    <div class="absolute inset-0 bg-black/50"></div>
+</header>
+
+<main class="relative w-full min-h-screen flex flex-col justify-center items-center p-4">
+    <!-- Live Clock -->
+    <div class="absolute top-4 right-4 text-white text-right hidden sm:block">
+        <div id="clock" class="text-xl md:text-2xl font-bold"></div>
+        <div id="date" class="text-xs md:text-sm"></div>
+    </div>
+
+    <!-- Responsive Header Section -->
+    <div class="header-content flex flex-col sm:flex-row items-center justify-center text-center sm:text-left text-white w-full px-4 mb-8 gap-6 max-w-5xl">
+        <img id="dept-logo" src="COMSCI.jpg"
+             alt="Department Logo"
+             class="h-24 w-24 sm:h-28 sm:w-28 md:h-32 md:w-32 rounded-full object-cover border-4 border-white/50 shadow-lg flex-shrink-0">
+        <div>
+            <h1 id="dept-name" class="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight"></h1>
+            <p class="text-sm sm:text-base md:text-lg font-light text-white/80">Calaca City Global College</p>
+        </div>
+    </div>
+
+    <!-- Login Card -->
+    <div class="bg-white/90 backdrop-blur-md p-6 sm:p-8 rounded-2xl shadow-2xl w-full max-w-xs sm:max-w-sm md:max-w-md lg:max-w-lg animate-fadeInDown">
+        <img src="ccgc logo.jpg" alt="Calaca City Global College Logo"
+             class="w-20 h-20 sm:w-24 sm:h-24 mx-auto mb-4 rounded-full animate-pulse-slow">
+
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-800 text-center">Portal Login</h2>
+        <p class="text-slate-500 mt-2 text-center mb-6 text-sm sm:text-base">Sign in to access your dashboard</p>
+
+        <form id="login-form" class="space-y-5">
+            <div class="relative">
+          <span class="absolute inset-y-0 left-0 flex items-center pl-3">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" />
+            </svg>
+          </span>
+                <input type="text" id="username" placeholder="Student/Employee ID" required
+                       class="w-full pl-10 pr-4 py-3 bg-slate-100 border-2 border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition text-sm sm:text-base">
+            </div>
+
+            <div class="relative">
+          <span class="absolute inset-y-0 left-0 flex items-center pl-3">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
+            </svg>
+          </span>
+                <input type="password" id="password" placeholder="Password" required
+                       class="w-full pl-10 pr-10 py-3 bg-slate-100 border-2 border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition text-sm sm:text-base">
+                <span id="togglePassword" class="absolute inset-y-0 right-0 flex items-center pr-3 cursor-pointer">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            </svg>
+          </span>
+            </div>
+
+            <button type="submit"
+                    class="w-full py-3 px-4 rounded-lg text-white font-semibold btn-primary shadow-lg mt-4 sm:mt-6 text-sm sm:text-base">
+                Sign In
+            </button>
+        </form>
+    </div>
+</main>
+
+<script>
+    // Rotating Department Header
+    const departments = [
+        { name: "Bachelor of Science in Computer Science", logo: "COMSCI.jpg", color: "#8B0000" },
+        { name: "Bachelor of Science in Entrepreneurship", logo: "ENTREP.jpg", color: "#FFBF00" },
+        { name: "Bachelor in Public Administration", logo: "PUBAD.jpg", color: "#006400" },
+        { name: "Bachelor of Arts in Political Science", logo: "POLSCI.jpg", color: "#00008B" }
+    ];
+
+    let currentDeptIndex = 0;
+    const deptLogo = document.getElementById('dept-logo');
+    const deptName = document.getElementById('dept-name');
+    const headerContent = document.querySelector('.header-content');
+
+    function updateHeader() {
+        headerContent.classList.add('fade-out');
+        setTimeout(() => {
+            const department = departments[currentDeptIndex];
+            deptName.textContent = department.name;
+            deptLogo.src = department.logo;
+            document.documentElement.style.setProperty('--dynamic-color', department.color);
+            headerContent.classList.remove('fade-out');
+            currentDeptIndex = (currentDeptIndex + 1) % departments.length;
+        }, 700);
+    }
+
+    updateHeader();
+    setInterval(updateHeader, 5000);
+
+    // Notifications
+    function showNotification(message, type = 'error') {
+        const container = document.getElementById('notification-container');
+        const colors = { success: 'bg-green-500', error: 'bg-red-500' };
+        const notif = document.createElement('div');
+        notif.className = `${colors[type]} p-4 rounded-lg text-white shadow-lg transition-all duration-300 transform translate-x-full opacity-0`;
+        notif.textContent = message;
+        container.appendChild(notif);
+        setTimeout(() => notif.classList.remove('translate-x-full', 'opacity-0'), 10);
+        setTimeout(() => { notif.classList.add('translate-x-full', 'opacity-0'); setTimeout(() => notif.remove(), 300); }, 3000);
+    }
+
+    // Login Form
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+        const API_URL = 'http://localhost:8080/api/';
+
+        try {
+            const response = await fetch(`${API_URL}login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            const result = await response.json();
+
+            if (result.success) {
+                sessionStorage.setItem('aesUser', JSON.stringify(result.user));
+                switch (result.user.role) {
+                    case 'admin': window.location.href = 'admin.html'; break;
+                    case 'professor': window.location.href = 'professor.html'; break;
+                    case 'student': window.location.href = 'student.html'; break;
+                    default: showNotification('Unknown user role.', 'error');
+                }
+            } else {
+                showNotification(result.message || 'Invalid credentials.', 'error');
+            }
+        } catch {
+            showNotification('Server connection failed. Is the backend running?', 'error');
+        }
+    });
+
+    // Password toggle
+    const togglePassword = document.querySelector('#togglePassword');
+    const passwordInput = document.querySelector('#password');
+    togglePassword.addEventListener('click', function () {
+        const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
+        passwordInput.setAttribute('type', type);
+        this.querySelector('svg').classList.toggle('text-blue-600');
+    });
+
+    // Clock
+    const clockEl = document.getElementById('clock');
+    const dateEl = document.getElementById('date');
+    function updateTime() {
+        const now = new Date();
+        clockEl.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        dateEl.textContent = now.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    }
+    updateTime();
+    setInterval(updateTime, 1000);
+</script>
+</body>
+</html>

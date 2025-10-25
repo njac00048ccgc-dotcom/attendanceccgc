@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Portal - A&E System (Final Version)</title>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <style>
+
+        /* Helper style to ensure form elements hide/show correctly */
+        .hidden {
+            display: none !important;
+        }
+        .user-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1.5rem;
+        }
+        .user-card {
+            background-color: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            transition: all 0.2s ease;
+            animation: fadeInDown 0.5s ease-out;
+        }
+        .user-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.05);
+            border-color: var(--theme-color);
+        }
+        .user-card-info { flex-grow: 1; }
+        .user-card-name { font-size: 1.125rem; font-weight: 700; color: var(--text-primary); margin: 0 0 0.25rem; }
+        .user-card-details { font-size: 0.875rem; color: var(--text-secondary); margin: 0; }
+        .user-card-role { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 99px; font-weight: 700; text-transform: capitalize; font-size: 0.75rem; color: white; }
+        .user-card-role.admin { background-color: var(--cs-maroon); }
+        .user-card-role.professor { background-color: var(--ps-blue); }
+        .user-card-role.student { background-color: var(--pa-green); }
+        .user-card-actions { display: flex; gap: 0.5rem; }
+        .btn-icon { background: none; border: none; padding: 0.5rem; color: var(--text-secondary); cursor: pointer; border-radius: 50%; transition: all 0.2s ease; }
+        .btn-icon:hover { background-color: var(--bg-secondary); color: var(--theme-color); }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .card-title { font-size: 1.25rem; font-weight: 700; margin: 0; }
+        .report-log-container { max-height: 55vh; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 0.75rem; padding: 0.5rem; background-color: var(--bg-secondary); }
+        .list-item { display: flex; justify-content: space-between; align-items: center; padding: 1rem; border-bottom: 1px solid var(--border-color); }
+        .list-item:last-child { border-bottom: none; }
+        .list-item-main { flex-grow: 1; }
+        .list-item-title { font-weight: 700; color: var(--text-primary); display: block; }
+        .list-item-subtitle { font-size: 0.875rem; color: var(--text-secondary); }
+        .list-item-aside { font-size: 0.875rem; color: var(--text-secondary); text-align: right; flex-shrink: 0; padding-left: 1rem; }
+
+        /* --- Helper Styles for Core Functionality --- */
+        .hidden { display: none !important; }
+        .modal.active { display: flex; }
+
+        /* --- FIX: Strict Two-Column Grid for Forms --- */
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr; /* Forces exactly two columns */
+            gap: 1rem 1.5rem; /* row-gap column-gap */
+        }
+        .form-group.full-width {
+            grid-column: 1 / -1; /* Helper class to span both columns */
+        }
+
+        /* --- Styles for the Collapsible Dashboard Groups --- */
+        .dashboard-group {
+            background-color: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            margin-bottom: 1rem;
+            overflow: hidden;
+        }
+        .dashboard-group summary {
+            font-size: 1.125rem;
+            font-weight: 700;
+            padding: 1.25rem 1.5rem;
+            cursor: pointer;
+            outline: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: background-color 0.2s ease;
+        }
+        .dashboard-group summary:hover { background-color: var(--bg-secondary); }
+        .dashboard-group summary::after { /* Custom Arrow */
+            content: '▼';
+            font-size: 0.8rem;
+            transition: transform 0.2s ease;
+        }
+        .dashboard-group[open] > summary { border-bottom: 1px solid var(--border-color); }
+        .dashboard-group[open] > summary::after { transform: rotate(180deg); }
+        .dashboard-group-content { padding: 1.5rem; }
+    </style>
+</head>
+<body>
+<div id="notification-container"></div>
+
+<div class="portal-layout-no-sidebar">
+    <header class="main-header">
+        <div class="header-branding">
+            <img src="ccgc logo.jpg" alt="Admin Portal Logo" class="logo">
+            <h1>Admin <span>Portal</span></h1>
+        </div>
+        <div class="header-user-menu">
+            <span class="user-welcome">Welcome, <strong id="user-name">Admin</strong></span>
+            <button id="logout-btn" class="btn-logout" title="Logout">
+                <i data-lucide="log-out"></i>
+                <span class="logout-text">Logout</span>
+            </button>
+        </div>
+    </header>
+
+    <nav class="top-nav" id="main-nav">
+        <a href="#" class="top-nav-link active" id="nav-dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+        <a href="#" class="top-nav-link" id="nav-add-user"><i data-lucide="user-plus"></i><span>Add User</span></a>
+        <a href="#" class="top-nav-link" id="nav-reports"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
+        <a href="#" class="top-nav-link" id="nav-evaluation"><i data-lucide="send"></i><span>Evaluation</span></a>
+        <a href="#" class="top-nav-link" id="nav-announcements"><i data-lucide="megaphone"></i> <span>Announcements</span></a>
+    </nav>
+
+    <main class="main-content" id="main-content"></main>
+</div>
+
+<div id="qr-modal" class="modal">
+    <div class="modal-content card">
+        <h2 id="qr-modal-title" class="form-title">QR Code</h2>
+        <div id="qr-modal-container" style="display: flex; justify-content: center; background: white; padding: 1rem;"></div>
+        <div class="form-actions" style="padding-top: 1rem;"><button id="close-qr-modal" class="btn-secondary">Close</button></div>
+    </div>
+</div>
+<div id="edit-user-modal" class="modal">
+    <div class="modal-content card" style="max-width: 52rem;">
+        <form id="edit-user-form">
+            <h2 class="form-title">Edit User</h2>
+            <div id="edit-user-form-content" class="form-grid"></div>
+            <div class="form-actions">
+                <button type="button" class="btn-secondary" id="close-edit-modal">Cancel</button>
+                <button type="submit" class="btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="shared.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        if (typeof currentUser === 'undefined' || !currentUser || currentUser.role !== 'admin') {
+            window.location.href = 'index.html';
+            return;
+        }
+
+        const mainContent = document.getElementById('main-content');
+        const mainNav = document.getElementById('main-nav');
+        const qrModal = document.getElementById('qr-modal');
+        const editUserModal = document.getElementById('edit-user-modal');
+        let currentAdminReportLogs = [];
+
+        const setActive = (el) => {
+            document.querySelectorAll('.top-nav-link').forEach(link => link.classList.remove('active'));
+            if (el) el.classList.add('active');
+        };
+
+        const renderContent = (title, content) => {
+            mainContent.innerHTML = `<h1 class="page-header">${title}</h1>${content}`;
+            lucide.createIcons();
+        };
+
+        const createUserCardHTML = (user) => `
+        <div class="user-card">
+            <div class="user-card-info">
+                <h3 class="user-card-name">${user.name}</h3>
+                <p class="user-card-details">${user.username}</p>
+            </div>
+            <div class="user-card-actions">
+                <button class="btn-icon view-qr-btn" title="View QR" data-username="${user.username}"><i data-lucide="qr-code"></i></button>
+                <button class="btn-icon edit-user-btn" title="Edit User" data-user='${JSON.stringify(user)}'><i data-lucide="edit"></i></button>
+            </div>
+        </div>`;
+
+        const renderDashboard = async () => {
+            setActive(document.getElementById('nav-dashboard'));
+            renderContent('User Dashboard', '<p>Loading and organizing users...</p>');
+            try {
+                const response = await fetch(`${API_URL}users`);
+                const users = await response.json();
+
+                const professors = users.filter(u => u.role === 'professor');
+                const students = users.filter(u => u.role === 'student');
+
+                const professorsByDept = professors.reduce((acc, prof) => {
+                    const dept = prof.department || 'Unassigned Department';
+                    if (!acc[dept]) acc[dept] = [];
+                    acc[dept].push(prof);
+                    return acc;
+                }, {});
+
+                const studentsByProgram = students.reduce((acc, student) => {
+                    const program = student.program || 'Unassigned Program';
+                    if (!acc[program]) acc[program] = [];
+                    acc[program].push(student);
+                    return acc;
+                }, {});
+
+                let dashboardHTML = '<h2>Professors</h2>';
+                for (const dept in professorsByDept) {
+                    const deptProfessors = professorsByDept[dept];
+                    dashboardHTML += `<details class="dashboard-group"><summary>${dept} (${deptProfessors.length})</summary><div class="dashboard-group-content"><div class="user-grid">${deptProfessors.map(createUserCardHTML).join('')}</div></div></details>`;
+                }
+
+                dashboardHTML += '<h2 style="margin-top: 2rem;">Students</h2>';
+                for (const program in studentsByProgram) {
+                    const programStudents = studentsByProgram[program];
+                    const studentsBySection = programStudents.reduce((acc, student) => {
+                        const section = student.section || 'Unassigned Section';
+                        if (!acc[section]) acc[section] = [];
+                        acc[section].push(student);
+                        return acc;
+                    }, {});
+
+                    const sortedSections = Object.keys(studentsBySection).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+                    dashboardHTML += `<details class="dashboard-group"><summary>${program} (${programStudents.length})</summary><div class="dashboard-group-content">${sortedSections.map(section => {
+                        const sectionStudents = studentsBySection[section];
+                        return `<details class="dashboard-group" style="border-left: 3px solid var(--theme-color); margin-top: 1rem;"><summary>Section: ${section} (${sectionStudents.length})</summary><div class="dashboard-group-content"><div class="user-grid">${sectionStudents.map(createUserCardHTML).join('')}</div></div></details>`
+                    }).join('')}</div></details>`;
+                }
+                renderContent('User Dashboard', dashboardHTML || "<p>No users found.</p>");
+            } catch (e) {
+                renderContent('User Dashboard', `<p style="color:var(--error-color);">Failed to load users: ${e.message}</p>`);
+            }
+        };
+
+        const renderAddUser = () => {
+            setActive(document.getElementById('nav-add-user'));
+            const formHTML = `<div class="card" style="max-width: 52rem; margin: auto;"><form id="add-user-form"><h2 class="form-title">Create New User</h2><div class="form-grid"><div class="form-group"><label class="form-label">Full Name</label><input class="form-input" name="name" required></div><div class="form-group"><label class="form-label">Student/Employee ID</label><input class="form-input" name="username" required></div><div class="form-group"><label class="form-label">Email</label><input class="form-input" type="email" name="email"></div><div class="form-group"><label class="form-label">Contact #</label><input class="form-input" type="tel" name="contact"></div><div class="form-group"><label class="form-label">Sex</label><select class="form-select" name="sex"><option value="" disabled selected>Select...</option><option value="Male">Male</option><option value="Female">Female</option></select></div><div class="form-group"><label class="form-label">Role</label><select class="form-select" id="role" name="role" required><option value="" disabled selected>Select...</option><option value="student">Student</option><option value="professor">Professor</option></select></div><div class="form-group full-width"><label class="form-label">Password</label><input class="form-input" type="password" name="password" required></div><div class="form-group hidden" data-role-field="student"><label class="form-label">Program</label><select class="form-select" name="program"><option value="" disabled selected>Select Program...</option><option value="BSCOMSCI">BSCS</option><option value="BSENTREP">BS Entrep</option><option value="BSPUBAD">BS Public Administration</option><option value="BAPOLSCI">BA PolSci</option></select></div><div class="form-group hidden" data-role-field="student"><label class="form-label">Section</label><input class="form-input" name="section" placeholder="e.g., 1-1"></div><div class="form-group hidden full-width" data-role-field="professor"><label class="form-label">Department</label><select class="form-select" name="department"><option value="" disabled selected>Select Department...</option><option value="DEPCOMSCI">Dept. of CS</option><option value="DEPENTREP">Dept. of Entrep</option><option value="DEPTPUBAD">Dept. of Public Ad.</option><option value="DEPPOLSCI">Dept. of PolSci</option></select></div></div><div class="form-actions"><button type="submit" class="btn-primary">Create User</button></div></form></div>`;
+            renderContent('Add New User', formHTML);
+        };
+
+        const renderReports = async () => {
+            setActive(document.getElementById('nav-reports'));
+            let classOptionsHTML = '<option value="" disabled>Loading...</option>';
+            try {
+                const response = await fetch(`${API_URL}classes/all`);
+                if (!response.ok) throw new Error(`Server returned status ${response.status}`);
+                const classes = await response.json();
+                classOptionsHTML = classes.map(c => `<option value="${c.id}" data-classname="${c.className}">${c.className} (${c.schedule || 'No Schedule'})</option>`).join('');
+            } catch (e) {
+                classOptionsHTML = `<option value="" disabled>Could not load classes: ${e.message}</option>`;
+            }
+            const content = `<div class="card" style="max-width: 56rem; margin: 0 auto;"><div class="card-header"><h2 class="card-title">Generate Class Report</h2><button id="export-csv-btn" class="btn-primary" disabled><i data-lucide="download"></i>Export CSV</button></div><div class="form-group"><label for="class-selector" class="form-label">Select a Class</label><select id="class-selector" class="form-select"><option value="">-- Please select a class --</option>${classOptionsHTML}</select></div><div id="admin-report-log" class="report-log-container"><p style="padding: 1rem; text-align: center;">Select a class to see logs.</p></div></div>`;
+            renderContent('Attendance Reports', content);
+        };
+
+        const renderEvaluation = () => {
+            setActive(document.getElementById('nav-evaluation'));
+            const formHTML = `<div class="card" style="max-width: 36rem; margin: auto;"><form id="eval-form"><h2 class="form-title">Generate Evaluation QR</h2><div class="form-group"><label class="form-label" for="evaluationLink">Google Form Link</label><input class="form-input" type="url" id="evaluationLink" required></div><div class="form-actions"><button type="submit" class="btn-primary">Generate QR and Save</button></div></form></div>`;
+            renderContent('Send Evaluation', formHTML);
+        };
+
+        const renderAnnouncements = () => {
+            setActive(document.getElementById('nav-announcements'));
+            const formHTML = `
+                <div class="card" style="max-width: 36rem; margin: auto;">
+                    <form id="announcement-form">
+                        <h2 class="form-title">Post New Announcement</h2>
+                        <div class="form-group">
+                            <label for="announcement-title" class="form-label">Title</label>
+                            <input type="text" id="announcement-title" class="form-input" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="announcement-content" class="form-label">Message</label>
+                            <textarea id="announcement-content" class="form-input" rows="6" required></textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn-primary">Post Announcement</button>
+                        </div>
+                    </form>
+                </div>
+            `;
+            renderContent('Announcements', formHTML);
+        };
+
+        const fetchAdminReportLogs = async (classId) => {
+            const logContainer = document.getElementById('admin-report-log');
+            const exportBtn = document.getElementById('export-csv-btn');
+            logContainer.innerHTML = '<p style="text-align:center; padding: 1rem;">Fetching logs...</p>';
+            exportBtn.disabled = true;
+            currentAdminReportLogs = [];
+            try {
+                const response = await fetch(`${API_URL}attendance/logs/${classId}`);
+                if (!response.ok) throw new Error(`Server returned status ${response.status}`);
+                const logs = await response.json();
+                currentAdminReportLogs = logs;
+                if (logs.length === 0) { logContainer.innerHTML = '<p style="text-align:center; padding: 1rem;">No attendance records found for this class.</p>'; return; }
+                logContainer.innerHTML = logs.map(log => {
+                    const timestamp = new Date(log.timestamp);
+                    return `<div class="list-item"><div class="list-item-main"><span class="list-item-title">${log.studentName}</span><span class="list-item-subtitle">${log.studentUsername}</span></div><div class="list-item-aside"><span class="list-item-title">${timestamp.toLocaleString()}</span><span class="list-item-subtitle ${log.status}">${log.status}</span></div></div>`
+                }).join('');
+                exportBtn.disabled = false;
+            } catch (error) {
+                logContainer.innerHTML = `<p style="color: var(--error-color); text-align:center; padding: 1rem;">Could not fetch report data. Error: ${error.message}</p>`;
+            }
+        };
+
+        const exportToCsv = (filename, rows) => {
+            if (!rows || rows.length === 0) {
+                showNotification('No data to export.', 'error');
+                return;
+            }
+            const header = "Student ID,Student Name,Program,Section,Status,Timestamp";
+            const csvContent = rows.map(row => {
+                const timestamp = new Date(row.timestamp);
+                const formattedSection = `${row.studentSection || ''}\u200B`;
+                return `"${row.studentUsername}","${row.studentName}","${row.studentProgram}","${formattedSection}","${row.status}","${timestamp.toLocaleString()}"`
+            }).join('\n');
+
+            const blob = new Blob([header + '\n' + csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", filename + ".csv");
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showNotification('Report exported successfully!', 'success');
+        };
+
+        mainNav.addEventListener('click', (e) => {
+            const link = e.target.closest('.top-nav-link');
+            if (!link) return;
+            e.preventDefault();
+            const id = link.id;
+            if (id === 'nav-dashboard') renderDashboard();
+            else if (id === 'nav-add-user') renderAddUser();
+            else if (id === 'nav-reports') renderReports();
+            else if (id === 'nav-evaluation') renderEvaluation();
+            else if (id === 'nav-announcements') renderAnnouncements();
+        });
+
+        document.addEventListener('change', (e) => {
+            if (e.target.id === 'role') {
+                const role = e.target.value;
+                document.querySelectorAll('[data-role-field]').forEach(field => field.classList.toggle('hidden', field.dataset.roleField !== role));
+            }
+            if (e.target.id === 'class-selector' && e.target.value) {
+                fetchAdminReportLogs(e.target.value);
+            }
+        });
+
+        mainContent.addEventListener('click', (e) => {
+            const viewQrBtn = e.target.closest('.view-qr-btn');
+            const editUserBtn = e.target.closest('.edit-user-btn');
+            const exportBtn = e.target.closest('#export-csv-btn');
+
+            if (viewQrBtn) {
+                const username = viewQrBtn.dataset.username;
+                const qrContainer = document.getElementById('qr-modal-container');
+                qrContainer.innerHTML = '';
+                new QRCode(qrContainer, { text: username, width: 256, height: 256 });
+                document.getElementById('qr-modal-title').textContent = `QR for ${username}`;
+                qrModal.classList.add('active');
+            }
+            if (editUserBtn) {
+                const user = JSON.parse(editUserBtn.dataset.user);
+                const formContent = document.getElementById('edit-user-form-content');
+                formContent.innerHTML = `<input type="hidden" name="username" value="${user.username}"><div class="form-group full-width"><label>Username / ID</label><p class="form-input-static">${user.username}</p></div><div class="form-group"><label class="form-label">Full Name</label><input class="form-input" name="name" value="${user.name || ''}" required></div><div class="form-group"><label class="form-label">Email</label><input class="form-input" type="email" name="email" value="${user.email || ''}"></div><div class="form-group"><label class="form-label">Contact #</label><input class="form-input" type="tel" name="contact" value="${user.contact || ''}"></div><div class="form-group"><label class="form-label">Sex</label><select class="form-select" name="sex"><option value="Male" ${user.sex === 'Male' ? 'selected' : ''}>Male</option><option value="Female" ${user.sex === 'Female' ? 'selected' : ''}>Female</option></select></div><div class="form-group full-width"><label class="form-label">New Password</label><input class="form-input" type="password" name="password" placeholder="Leave blank to keep unchanged"></div>`;
+                editUserModal.classList.add('active');
+            }
+            if (exportBtn) {
+                const selector = document.getElementById('class-selector');
+                const className = selector.options[selector.selectedIndex].dataset.classname || 'report';
+                exportToCsv(`attendance_report_${className.replace(/\s/g, '_')}`, currentAdminReportLogs);
+            }
+        });
+
+        // --- NA-AYOS NA ERROR DITO ---
+        document.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formId = e.target.id;
+
+            // Logic for Add/Edit User
+            if (formId === 'add-user-form' || formId === 'edit-user-form') {
+                const isEdit = formId === 'edit-user-form';
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData.entries());
+                const endpoint = isEdit ? `${API_URL}users/${data.username}` : `${API_URL}users`;
+                const method = isEdit ? 'PUT' : 'POST';
+                if (isEdit && !data.password) delete data.password;
+                try {
+                    const response = await fetch(endpoint, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                    const result = await response.json();
+                    if (result.success) {
+                        showNotification(`User ${isEdit ? 'updated' : 'created'} successfully!`, 'success');
+                        if (isEdit) editUserModal.classList.remove('active');
+                        renderDashboard();
+                    } else {
+                        showNotification(result.message || 'An error occurred.', 'error');
+                    }
+                } catch (err) {
+                    showNotification('Could not connect to the server.', 'error');
+                }
+            }
+
+            // Logic for Announcement Form
+            if (formId === 'announcement-form') {
+                const title = document.getElementById('announcement-title').value.trim();
+                const content = document.getElementById('announcement-content').value.trim();
+                const author = currentUser.name || "Admin";
+
+                if (!title || !content) {
+                    showNotification('Please fill in all fields.', 'error');
+                    return;
+                }
+
+                try {
+                    const response = await fetch(`${API_URL}announcements`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ title, content, author })
+                    });
+
+                    if (!response.ok) throw new Error('Failed to post announcement');
+
+                    showNotification('Announcement posted successfully!', 'success');
+                    e.target.reset();
+                } catch (err) {
+                    console.error('Announcement post failed:', err);
+                    showNotification('Error posting announcement. Please check the backend.', 'error');
+                }
+            }
+
+            // --- INAYOS NA BLOCK PARA SA EVALUATION FORM ---
+            if (formId === 'eval-form') {
+                const link = document.getElementById('evaluationLink').value.trim();
+                if (!link) {
+                    showNotification('Please enter a valid URL.', 'error');
+                    return;
+                }
+
+                try {
+                    // Kailangan mo ng backend endpoint para dito, halimbawa: /api/evaluation
+                    const response = await fetch(`${API_URL}evaluation`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ link: link, author: currentUser.name || "Admin" })
+                    });
+
+                    const result = await response.json();
+                    if (result.success) {
+                        const qrContainer = document.getElementById('qr-modal-container');
+                        qrContainer.innerHTML = '';
+                        new QRCode(qrContainer, {
+                            text: link,
+                            width: 256,
+                            height: 256,
+                            colorDark: "#000000",
+                            colorLight: "#ffffff",
+                            correctLevel: QRCode.CorrectLevel.L
+                        });
+                        document.getElementById('qr-modal-title').textContent = 'Evaluation QR Code';
+                        qrModal.classList.add('active');
+                        showNotification('Evaluation created and saved successfully!', 'success');
+                    } else {
+                        showNotification(result.message || 'Failed to save evaluation.', 'error');
+                    }
+                } catch (err) {
+                    showNotification('Could not connect to the server to save evaluation.', 'error');
+                }
+            }
+        });
+
+        [qrModal, editUserModal].forEach(modal => {
+            modal.addEventListener('click', e => {
+                if (e.target === modal || e.target.closest('#close-qr-modal, #close-edit-modal')) {
+                    modal.classList.remove('active');
+                }
+            });
+        });
+
+        renderDashboard();
+    });
+</script>
+</body>
+</html>

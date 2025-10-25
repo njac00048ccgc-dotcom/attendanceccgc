@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professor Portal - A&E System</title>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="notification-container"></div>
+
+<div class="portal-layout-no-sidebar">
+    <header class="main-header">
+        <div class="header-branding">
+            <img src="ccgc logo.jpg" alt="Professor Portal Logo" class="logo"> <h2>Professor Portal</h2>
+        </div>
+        <div class="header-user-menu">
+            <span class="user-welcome">Welcome, <strong id="user-name"></strong></span>
+            <button id="logout-btn" class="btn-logout" title="Logout">Logout
+                <i data-lucide="log-out"></i>
+            </button>
+        </div>
+    </header>
+
+    <nav class="top-nav">
+        <button class="top-nav-link active" id="nav-prof-qr"><i data-lucide="qr-code"></i> <span>My QR Code</span></button>
+        <button class="top-nav-link" id="nav-classes"><i data-lucide="book-open"></i> <span>My Classes</span></button>
+        <button class="top-nav-link" id="nav-create-class"><i data-lucide="plus-square"></i> <span>Create Class</span></button>
+        <button class="top-nav-link" id="nav-evaluation"><i data-lucide="send"></i> <span>Send Evaluation</span></button>
+        <button class="top-nav-link" id="nav-announcements"><i data-lucide="megaphone"></i> <span>Announcements</span></button>
+    </nav>
+
+    <main class="main-content" id="main-content"></main>
+</div>
+
+<div id="qr-modal" class="modal">
+    <div class="modal-content card">
+        <h2 id="qr-modal-title" class="form-title" style="text-align: center;">Evaluation QR Code</h2>
+        <div id="qr-modal-container" class="qr-container" style="background: white; padding: 1rem;"></div>
+        <div class="form-actions" style="border-top: none; padding-top: 0;">
+            <button id="close-qr-modal" class="btn-secondary">Close</button>
+        </div>
+    </div>
+</div>
+
+
+<script src="shared.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!currentUser || currentUser.role !== 'professor') {
+            window.location.href = 'index.html';
+            return;
+        }
+
+        const mainContentContainer = document.getElementById('main-content');
+        const userNameDisplay = document.getElementById('user-name');
+        userNameDisplay.textContent = currentUser.name;
+
+        let html5QrCode = null;
+        let attendanceLogsByClass = {};
+        let allLogsForClass = {};
+        let currentReportLogs = [];
+        let showingArchived = false;
+        let selectedUsers = new Map();
+
+        const navProfQr = document.getElementById('nav-prof-qr');
+        const navClasses = document.getElementById('nav-classes');
+        const navCreateClass = document.getElementById('nav-create-class');
+        const navEvaluation = document.getElementById('nav-evaluation');
+        const navAnnouncements = document.getElementById('nav-announcements');
+        const qrModal = document.getElementById('qr-modal');
+
+        const setActive = (element) => {
+            document.querySelectorAll('.top-nav-link').forEach(link => link.classList.remove('active'));
+            if (element) element.classList.add('active');
+        };
+
+        const renderContent = (title, content, headerButtons = '') => {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().catch(err => console.error("Scanner stop failed", err));
+            }
+            mainContentContainer.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                    <h1 class="page-header">${title}</h1>
+                    <div>${headerButtons}</div>
+                </div>
+                ${content}`;
+            lucide.createIcons();
+        };
+
+        const renderProfessorQR = () => {
+            setActive(navProfQr);
+            const content = `
+            <div class="card content-card">
+                <div id="prof-qr-container" class="qr-container"></div>
+                <p class="card-subtitle">This is your personal QR code for identification.</p>
+            </div>`;
+            renderContent('My Professor QR Code', content);
+            new QRCode(document.getElementById('prof-qr-container'), { text: currentUser.username, width: 256, height: 256 });
+        };
+
+        const renderMyClasses = async () => {
+            setActive(navClasses);
+            const title = showingArchived ? 'Archived Classes' : 'My Classes';
+            const buttonText = showingArchived ? 'Show Active' : 'Show Archived';
+            const buttonIcon = showingArchived ? 'list' : 'archive';
+
+            const headerButtons = `
+                <button id="toggle-archived-btn" class="btn-secondary btn-sm">
+                    <i data-lucide="${buttonIcon}"></i> ${buttonText}
+                </button>
+            `;
+
+            renderContent(title, '<p>Loading classes...</p>', headerButtons);
+
+            try {
+                const response = await fetch(`${API_URL}classes?professorUsername=${currentUser.username}`);
+                if (!response.ok) throw new Error('Failed to fetch classes');
+                const allClasses = await response.json();
+
+                const classes = allClasses.filter(cls => cls.isArchived === showingArchived);
+                classes.sort((a, b) => new Date(b.classDate) - new Date(a.classDate));
+
+                const classListHTML = classes.length > 0 ? classes.map(cls => {
+                    const classDate = cls.classDate ? new Date(cls.classDate + 'T00:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'No Date';
+
+                    const actionButtons = showingArchived
+                        ? `<button class="unarchive-class-btn btn-secondary btn-sm" data-id="${cls.id}" data-name="${cls.className}">Unarchive</button>`
+                        : `<button class="view-report-btn btn-secondary btn-sm" data-id="${cls.id}" data-name="${cls.className}">View Report</button>
+                           <button class="scan-attendance-btn btn-primary btn-sm" data-id="${cls.id}" data-name="${cls.className}">Scan Attendance</button>
+                           <button class="archive-class-btn btn-danger btn-sm" data-id="${cls.id}" data-name="${cls.className}">Archive</button>`;
+
+                    return `
+                    <div class="class-card">
+                        <div class="class-card-header"><i data-lucide="book-open"></i></div>
+                        <h3 class="class-card-title">${cls.className}</h3>
+                        <p class="class-card-code">${cls.program} | ${classDate}</p>
+                        <p class="class-card-schedule">${cls.schedule || ''} (${cls.startTime} - ${cls.endTime})</p>
+                        <div class="class-card-actions">
+                            ${actionButtons}
+                        </div>
+                    </div>`;
+                }).join('') : `<div class="card"><p>${showingArchived ? 'No classes have been archived.' : 'You have not created any classes yet.'}</p></div>`;
+
+                mainContentContainer.lastElementChild.innerHTML = `<div class="class-grid">${classListHTML}</div>`;
+                lucide.createIcons();
+
+            } catch (e) {
+                mainContentContainer.lastElementChild.innerHTML = '<div class="card"><p style="color:red;">Could not load classes from the server.</p></div>';
+            }
+        };
+
+        const renderCreateClass = async () => {
+            setActive(navCreateClass);
+            const formHTML = `
+            <div class="card">
+                <form id="create-class-form">
+                    <h2 class="form-title">Add a New Class</h2>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="className">Class Name</label>
+                            <input class="form-input" type="text" id="className" name="className" placeholder="e.g., Intro to Programming" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="program">Program</label>
+                            <select class="form-select" id="program" name="program" required>
+                                <option value="">Select Program</option>
+                                <option value="BSCS">BS Computer Science</option>
+                                <option value="BSENTREP">BS Entrepreneurship</option>
+                                <option value="BSPUBAD">BS Public Administration</option>
+                                <option value="BAPOLSCI">BA Political Science</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="section">Section</label>
+                            <input class="form-input" type="text" id="section" name="section" placeholder="e.g., 1A / 2B" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="classDate">Class Date</label>
+                            <input class="form-input" type="date" id="classDate" name="classDate" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="schedule">Schedule</label>
+                            <input class="form-input" type="text" id="schedule" name="schedule" placeholder="e.g., Mon-Wed">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="startTime">Start Time</label>
+                            <input class="form-input" type="time" id="startTime" name="startTime" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="endTime">End Time</label>
+                            <input class="form-input" type="time" id="endTime" name="endTime" required>
+                        </div>
+                        <div class="form-group"></div>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn-primary">Create Class</button>
+                    </div>
+                </form>
+            </div>`;
+            renderContent('Create Class', formHTML);
+        };
+
+        const renderEvaluation = () => {
+            setActive(navEvaluation);
+            const formHTML = `
+            <div class="card content-card">
+                <form id="eval-form">
+                    <h2 class="form-title" style="text-align:center;">Generate Evaluation QR</h2>
+                    <div class="form-group">
+                        <label class="form-label" for="evaluationLink">Evaluation Google Form Link</label>
+                        <input class="form-input" type="url" id="evaluationLink" name="evaluationLink" placeholder="https://forms.gle/..." required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="targetProgram">Target Program</label>
+                        <select class="form-select" id="targetProgram" name="targetProgram" required>
+                            <option value="">Select Target Program</option>
+                            <option value="BSCS">BS Computer Science</option>
+                            <option value="BSENTREP">BS Entrepreneurship</option>
+                            <option value="BSPUBAD">BS Public Administration</option>
+                            <option value="BAPOLSCI">BA Political Science</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="targetSection">Target Section</label>
+                        <input class="form-input" type="text" id="targetSection" name="targetSection" placeholder="e.g., 1-1" required>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn-primary">Generate QR and Save</button>
+                    </div>
+                </form>
+            </div>`;
+            renderContent('Send Evaluation to Section', formHTML);
+        };
+
+        const renderAnnouncements = () => {
+            setActive(navAnnouncements);
+            selectedUsers.clear();
+            const formHTML = `
+                <div class="card" style="max-width: 48rem; margin: auto;">
+                    <form id="announcement-form">
+                        <h2 class="form-title">Create New Announcement</h2>
+                        <div class="form-group">
+                            <label for="announcement-title" class="form-label">Title</label>
+                            <input type="text" id="announcement-title" class="form-input" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="announcement-content" class="form-label">Message</label>
+                            <textarea id="announcement-content" class="form-input" rows="6" required></textarea>
+                        </div>
+
+                        <fieldset class="form-fieldset">
+                            <legend>Target Audience</legend>
+                            <p class="card-subtitle">Leave all fields blank to send to all students.</p>
+
+                            <div class="form-group">
+                                <label class="form-label">By Program</label>
+                                <div class="checkbox-group">
+                                    <label><input type="checkbox" name="targetPrograms" value="BSCS"> BSCS</label>
+                                    <label><input type="checkbox" name="targetPrograms" value="BSENTREP"> BSENTREP</label>
+                                    <label><input type="checkbox" name="targetPrograms" value="BSPUBAD"> BSPUBAD</label>
+                                    <label><input type="checkbox" name="targetPrograms" value="BAPOLSCI"> BAPOLSCI</label>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="targetSections">By Section (comma-separated)</label>
+                                <input type="text" id="targetSections" class="form-input" placeholder="e.g., 1A, 2B, 3C">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="user-search-input">By Specific User (Search by name or ID)</label>
+                                <input type="text" id="user-search-input" class="form-input" placeholder="Start typing to search...">
+                                <div id="user-search-results" class="search-results"></div>
+                                <div id="selected-users-container" class="selected-pills"></div>
+                            </div>
+                        </fieldset>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn-primary">Post Announcement</button>
+                        </div>
+                    </form>
+                </div>
+            `;
+            renderContent('Announcements', formHTML);
+        };
+
+        const handleUserSearch = async (event) => {
+            const query = event.target.value;
+            const resultsContainer = document.getElementById('user-search-results');
+            if (query.length < 2) {
+                resultsContainer.innerHTML = '';
+                resultsContainer.style.display = 'none';
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_URL}users/search?query=${query}`);
+                const users = await response.json();
+
+                resultsContainer.innerHTML = users
+                    .filter(user => !selectedUsers.has(user.username))
+                    .map(user => `<div class="search-result-item" data-username="${user.username}" data-name="${user.name}">
+                                    <strong>${user.name}</strong> (${user.username})
+                                 </div>`)
+                    .join('');
+
+                resultsContainer.style.display = users.length > 0 ? 'block' : 'none';
+            } catch (error) {
+                console.error("User search failed:", error);
+            }
+        };
+
+        const selectUser = (username, name) => {
+            if (selectedUsers.has(username)) return;
+            selectedUsers.set(username, name);
+
+            const container = document.getElementById('selected-users-container');
+            const pill = document.createElement('div');
+            pill.className = 'pill';
+            pill.dataset.username = username;
+            pill.innerHTML = `<span>${name}</span><button type="button" class="remove-pill">&times;</button>`;
+            container.appendChild(pill);
+
+            document.getElementById('user-search-input').value = '';
+            document.getElementById('user-search-results').style.display = 'none';
+        };
+
+        const removeUser = (username) => {
+            selectedUsers.delete(username);
+            document.querySelector(`.pill[data-username="${username}"]`).remove();
+        };
+
+        const renderScanner = (classId, className) => {
+            const content = `
+            <div class="form-grid">
+                <div class="card">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <h2 class="form-title" style="margin-bottom: 0;">Live Camera</h2>
+                        <button id="back-to-classes-btn" class="btn-secondary">Back</button>
+                    </div>
+                    <div id="qr-reader" class="scanner-viewport"></div>
+                    <div id="scanner-status" class="scanner-status">Initializing scanner...</div>
+                </div>
+                <div class="card">
+                    <h2 class="form-title">Scan Log</h2>
+                    <div id="attendance-log" style="max-height: 28rem; overflow-y: auto;"></div>
+                </div>
+            </div>`;
+            renderContent(`Attendance Scanner: ${className}`, content);
+
+            const statusDiv = document.getElementById('scanner-status');
+            const logDiv = document.getElementById('attendance-log');
+
+            const displayLogs = async () => {
+                if (!attendanceLogsByClass[classId]) {
+                    try {
+                        const response = await fetch(`${API_URL}attendance/logs/${classId}`);
+                        const logs = await response.json();
+                        attendanceLogsByClass[classId] = logs.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+                    } catch (e) {
+                        attendanceLogsByClass[classId] = [];
+                    }
+                }
+                logDiv.innerHTML = attendanceLogsByClass[classId].map(log => {
+                    const time = new Date(log.timestamp).toLocaleTimeString();
+                    const isLate = log.status === 'LATE';
+                    const bgColor = isLate ? '#fefce8' : '#f0fdf4';
+                    const textColor = isLate ? '#854d0e' : '#166534';
+                    const statusBadge = isLate ? `<span style="font-weight: bold; font-size: 0.75rem; background: #f59e0b; color: white; padding: 2px 8px; border-radius: 99px; margin-left: 0.5rem;">LATE</span>` : '';
+                    return `<div style="padding: 0.75rem; border-radius: 0.5rem; background-color: ${bgColor}; color: ${textColor}; margin-bottom: 0.5rem;"><div><strong style="color: #1f2937;">[${time}] ${log.studentName}</strong>${statusBadge}</div><span style="font-size: 0.875rem; display: block;">${log.studentProgram || ''} - ${log.studentSection || ''}</span></div>`;
+                }).join('');
+            };
+
+            const startScanner = () => {
+                html5QrCode.start({ facingMode: "environment" }, { fps: 5, qrbox: { width: 250, height: 250 } }, onScanSuccess)
+                    .catch(err => { statusDiv.innerHTML = `<strong style="color: #dc2626;">Camera not available or permission denied.</strong>`; });
+                statusDiv.textContent = 'Ready to scan...';
+            }
+
+            const onScanSuccess = async (decodedText) => {
+                if (html5QrCode && html5QrCode.isScanning) {
+                    await html5QrCode.stop();
+                }
+                statusDiv.textContent = `Verifying ${decodedText}...`;
+
+                try {
+                    const response = await fetch(`${API_URL}attendance/log`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ classId, studentUsername: decodedText, status: 'PRESENT' })
+                    });
+
+                    if (response.ok) {
+                        const newLog = await response.json();
+                        delete attendanceLogsByClass[classId];
+                        displayLogs();
+                        statusDiv.innerHTML = `<span style="color: #16a34a; font-weight: 600;">Success! ${newLog.studentName} logged as ${newLog.status}.</span>`;
+                    } else {
+                        const errorResult = await response.json();
+                        statusDiv.innerHTML = `<span style="color: #dc2626; font-weight: 600;">Error: ${errorResult.message}</span>`;
+                    }
+                } catch (e) {
+                    statusDiv.innerHTML = `<span style="color: #dc2626; font-weight: 600;">Connection error. Could not log attendance.</span>`;
+                }
+                setTimeout(startScanner, 2000);
+            };
+
+            html5QrCode = new Html5Qrcode("qr-reader");
+            startScanner();
+            displayLogs();
+        };
+
+        const archiveClass = async (classId, className) => {
+            if (!confirm(`Are you sure you want to archive the class: ${className}?`)) {
+                return;
+            }
+            try {
+                const response = await fetch(`${API_URL}classes/${classId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ isArchived: true })
+                });
+                if (response.ok) {
+                    showNotification(`Class '${className}' has been archived.`, 'success');
+                    renderMyClasses();
+                } else {
+                    const errorResult = await response.json();
+                    showNotification(`Failed to archive class: ${errorResult.message}`, 'error');
+                }
+            } catch (e) {
+                showNotification('Server connection error. Could not archive class.', 'error');
+            }
+        };
+
+        const unarchiveClass = async (classId, className) => {
+            if (!confirm(`Are you sure you want to restore the class: ${className}?`)) {
+                return;
+            }
+            try {
+                const response = await fetch(`${API_URL}classes/${classId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ isArchived: false })
+                });
+                if (response.ok) {
+                    showNotification(`Class '${className}' has been restored.`, 'success');
+                    renderMyClasses();
+                } else {
+                    const errorResult = await response.json();
+                    showNotification(`Failed to restore class: ${errorResult.message}`, 'error');
+                }
+            } catch (e) {
+                showNotification('Server connection error. Could not restore class.', 'error');
+            }
+        };
+
+        const fetchAndDisplayReportLogs = async (classId, filter) => {
+            const reportLogDiv = document.getElementById('report-log');
+            reportLogDiv.innerHTML = '<p>Loading report...</p>';
+
+            try {
+                if (!allLogsForClass[classId]) {
+                    const response = await fetch(`${API_URL}attendance/logs/${classId}`);
+                    if (!response.ok) throw new Error('Failed to fetch report.');
+                    allLogsForClass[classId] = await response.json();
+                }
+
+                const allLogs = allLogsForClass[classId];
+                const now = new Date();
+                const getStartOfDay = (date) => new Date(date).setHours(0, 0, 0, 0);
+                const todayStart = getStartOfDay(now);
+
+                const firstDayOfWeek = new Date(now);
+                firstDayOfWeek.setDate(now.getDate() - now.getDay());
+                const weekStart = getStartOfDay(firstDayOfWeek);
+
+                const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+                const monthStart = getStartOfDay(firstDayOfMonth);
+
+                let filteredLogs = [];
+                if (filter === 'today') {
+                    filteredLogs = allLogs.filter(log => getStartOfDay(new Date(log.timestamp)) === todayStart);
+                } else if (filter === 'week') {
+                    filteredLogs = allLogs.filter(log => new Date(log.timestamp).getTime() >= weekStart);
+                } else if (filter === 'month') {
+                    filteredLogs = allLogs.filter(log => new Date(log.timestamp).getTime() >= monthStart);
+                } else {
+                    filteredLogs = allLogs;
+                }
+
+                currentReportLogs = filteredLogs;
+
+                if (filteredLogs.length === 0) {
+                    reportLogDiv.innerHTML = '<p>No attendance records found for this period.</p>';
+                    return;
+                }
+
+                reportLogDiv.innerHTML = filteredLogs.map(log => {
+                    const dateTime = new Date(log.timestamp).toLocaleString();
+                    const isLate = log.status === 'LATE';
+                    const bgColor = isLate ? '#fefce8' : '#f0fdf4';
+                    const textColor = isLate ? '#854d0e' : '#166534';
+                    return `<div style="padding: 0.75rem; border-radius: 0.5rem; background-color: ${bgColor}; color: ${textColor}; margin-bottom: 0.5rem;"><div style="display:flex; justify-content:space-between;"><strong style="color: #1f2937;">${log.studentName}</strong><span style="font-size: 0.75rem;">${dateTime}</span></div><span style="font-size: 0.875rem; display: block;">${log.studentProgram || ''} - ${log.studentSection || ''}</span></div>`;
+                }).join('');
+
+            } catch (err) {
+                reportLogDiv.innerHTML = `<p style="color: #dc2626;">Could not load report data. ${err.message}</p>`;
+            }
+        };
+
+        const renderClassReport = (classId, className) => {
+            setActive(navClasses);
+            currentReportLogs = [];
+            const content = `
+            <div class="card">
+                 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; gap: 1rem;">
+                    <div>
+                        <h2 class="page-header mt-0" style="margin-bottom: 0.25rem;">Attendance Report</h2>
+                        <p style="color: var(--text-secondary);">${className}</p>
+                    </div>
+                     <div class="form-actions" style="border-top: none; padding-top: 0;" data-class-id="${classId}" data-class-name="${className}">
+                        <button class="report-filter-btn btn-primary btn-sm" data-filter="today">Today</button>
+                        <button class="report-filter-btn btn-secondary btn-sm" data-filter="week">This Week</button>
+                        <button class="report-filter-btn btn-secondary btn-sm" data-filter="month">This Month</button>
+                        <button id="export-csv-btn" class="btn-primary btn-sm"><i data-lucide="download"></i>Export</button>
+                    </div>
+                 </div>
+                 <button id="back-to-classes-btn" class="btn-secondary btn-sm" style="margin-bottom: 1rem;">Back to Classes</button>
+                 <div id="report-log" style="min-height: 20rem; border-top: 1px solid var(--border-color); padding-top: 1.5rem;">
+                    <p>Loading today's attendance...</p>
+                </div>
+            </div>`;
+            renderContent(`Reports for ${className}`, content);
+
+            fetchAndDisplayReportLogs(classId, 'today');
+        };
+
+        const exportMasterReport = async (classId) => {
+            try {
+                const response = await fetch(`${API_URL}attendance/export/${classId}`);
+                if (!response.ok) throw new Error('Failed to generate report');
+
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+
+                const contentDisposition = response.headers.get('content-disposition');
+                let fileName = 'master_report.csv';
+                if (contentDisposition) {
+                    const fileNameMatch = contentDisposition.match(/filename="(.+)"/);
+                    if (fileNameMatch && fileNameMatch.length === 2) fileName = fileNameMatch[1];
+                }
+
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+                showNotification('Master report downloaded.', 'success');
+            } catch (err) {
+                showNotification('Could not download report.', 'error');
+            }
+        };
+
+        document.querySelector('.top-nav').addEventListener('click', (e) => {
+            const navBtn = e.target.closest('.top-nav-link');
+            if (!navBtn) return;
+            e.preventDefault();
+            if (navBtn.id === 'nav-prof-qr') renderProfessorQR();
+            if (navBtn.id === 'nav-classes') {
+                showingArchived = false;
+                renderMyClasses();
+            }
+            if (navBtn.id === 'nav-create-class') renderCreateClass();
+            if (navBtn.id === 'nav-evaluation') renderEvaluation();
+            if (navBtn.id === 'nav-announcements') renderAnnouncements();
+        });
+
+        mainContentContainer.addEventListener('click', e => {
+            if (e.target.closest('.scan-attendance-btn')) {
+                const scanBtn = e.target.closest('.scan-attendance-btn');
+                setActive(navClasses);
+                renderScanner(scanBtn.dataset.id, scanBtn.dataset.name);
+            }
+            if (e.target.closest('#back-to-classes-btn')) {
+                e.preventDefault();
+                renderMyClasses();
+            }
+            if (e.target.closest('.view-report-btn')) {
+                const reportBtn = e.target.closest('.view-report-btn');
+                renderClassReport(reportBtn.dataset.id, reportBtn.dataset.name);
+            }
+            if (e.target.closest('.archive-class-btn')) {
+                const archiveBtn = e.target.closest('.archive-class-btn');
+                archiveClass(archiveBtn.dataset.id, archiveBtn.dataset.name);
+            }
+            if (e.target.closest('.unarchive-class-btn')) {
+                const unarchiveBtn = e.target.closest('.unarchive-class-btn');
+                unarchiveClass(unarchiveBtn.dataset.id, unarchiveBtn.dataset.name);
+            }
+            if (e.target.closest('#toggle-archived-btn')) {
+                showingArchived = !showingArchived;
+                renderMyClasses();
+            }
+            if (e.target.closest('#export-csv-btn')) {
+                const exportBtn = e.target.closest('#export-csv-btn');
+                const classId = exportBtn.parentElement.dataset.classId;
+                exportMasterReport(classId);
+            }
+            if (e.target.closest('.report-filter-btn')) {
+                const filterBtn = e.target.closest('.report-filter-btn');
+                const classId = filterBtn.parentElement.dataset.classId;
+
+                document.querySelectorAll('.report-filter-btn').forEach(btn => {
+                    btn.classList.remove('btn-primary');
+                    btn.classList.add('btn-secondary');
+                });
+                filterBtn.classList.remove('btn-secondary');
+                filterBtn.classList.add('btn-primary');
+
+                fetchAndDisplayReportLogs(classId, filterBtn.dataset.filter);
+            }
+            if (e.target.closest('.search-result-item')) {
+                const item = e.target.closest('.search-result-item');
+                selectUser(item.dataset.username, item.dataset.name);
+            }
+            if (e.target.closest('.remove-pill')) {
+                const pill = e.target.closest('.pill');
+                removeUser(pill.dataset.username);
+            }
+        });
+
+        mainContentContainer.addEventListener('keyup', e => {
+            if (e.target.id === 'user-search-input') {
+                handleUserSearch(e);
+            }
+        });
+
+        document.addEventListener('submit', async e => {
+            e.preventDefault();
+            const formId = e.target.id;
+            if (formId === 'create-class-form') {
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData.entries());
+                data.professorUsername = currentUser.username;
+                try {
+                    const response = await fetch(`${API_URL}classes`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+                    });
+                    if (response.ok) {
+                        showNotification("Class created successfully!", 'success');
+                        renderMyClasses();
+                    } else {
+                        const result = await response.json();
+                        showNotification(`Failed to create class: ${result.message || 'Unknown error'}`, 'error');
+                    }
+                } catch (err) { showNotification('Server connection error.', 'error'); }
+            }
+            if (formId === 'announcement-form') {
+                const title = document.getElementById('announcement-title').value;
+                const content = document.getElementById('announcement-content').value;
+
+                const targetPrograms = Array.from(document.querySelectorAll('input[name="targetPrograms"]:checked')).map(cb => cb.value);
+                const targetSections = document.getElementById('targetSections').value.split(',').map(s => s.trim()).filter(Boolean);
+                const targetUsernames = Array.from(selectedUsers.keys());
+
+                const payload = {
+                    title,
+                    content,
+                    author: currentUser.username,
+                    targetPrograms,
+                    targetSections,
+                    targetUsernames
+                };
+
+                try {
+                    const response = await fetch(`${API_URL}announcements`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.ok) {
+                        showNotification('Announcement posted successfully!', 'success');
+                        renderAnnouncements();
+                    } else {
+                        const error = await response.json();
+                        showNotification(`Failed to post announcement: ${error.message}`, 'error');
+                    }
+                } catch (err) {
+                    showNotification('Server connection error.', 'error');
+                }
+            }
+            if (formId === 'eval-form') {
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData.entries());
+                data.createdBy = currentUser.name;
+                try {
+                    const response = await fetch(`${API_URL}evaluations`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+                    });
+                    const result = await response.json();
+                    if(result.success) {
+                        const qrContainer = document.getElementById('qr-modal-container');
+                        qrContainer.innerHTML = '';
+                        new QRCode(qrContainer, {
+                            text: data.evaluationLink,
+                            width: 256,
+                            height: 256,
+                            colorDark: "#000000",
+                            colorLight: "#ffffff",
+                            correctLevel: QRCode.CorrectLevel.L
+                        });
+                        qrModal.classList.add('active');
+                        showNotification('Evaluation QR generated and link saved.', 'success');
+                    } else {
+                        showNotification(result.message, 'error');
+                    }
+                } catch (err) { showNotification('Could not save to server.', 'error'); }
+            }
+        });
+
+        qrModal.addEventListener('click', e => {
+            if (e.target.id === 'qr-modal' || e.target.closest('#close-qr-modal')) {
+                qrModal.classList.remove('active');
+            }
+        });
+
+        renderProfessorQR();
+        lucide.createIcons();
+    });
+
+    async function markAbsentees() {
+        try {
+            if (!currentUser) return;
+            const classRes = await fetch(`${API_URL}classes?professorUsername=${currentUser.username}`);
+            if (!classRes.ok) return;
+            const allClasses = await classRes.json();
+
+            const now = new Date();
+            const todayStr = now.toISOString().split('T')[0];
+
+            const endedClassesToday = allClasses.filter(cls => {
+                if (cls.isArchived || cls.classDate !== todayStr) {
+                    return false;
+                }
+                const endTime = new Date(`${cls.classDate}T${cls.endTime}`);
+                return now > endTime;
+            });
+
+            for (const cls of endedClassesToday) {
+                const studentsRes = await fetch(`${API_URL}classes/${cls.id}/students`);
+                if (!studentsRes.ok) continue;
+                const students = await studentsRes.json();
+
+                const attendanceRes = await fetch(`${API_URL}attendance/logs/${cls.id}`);
+                if (!attendanceRes.ok) continue;
+                const attendance = await attendanceRes.json();
+
+                const attendedUsernames = new Set(attendance.map(a => a.studentUsername));
+
+                const absentees = students.filter(s => !attendedUsernames.has(s.username));
+
+                for (const absentee of absentees) {
+                    await fetch(`${API_URL}attendance/log`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            classId: cls.id,
+                            studentUsername: absentee.username,
+                            status: 'ABSENT'
+                        })
+                    });
+                }
+            }
+        } catch (err) {
+            console.error("Auto-mark absentees failed:", err);
+        }
+    }
+
+    setInterval(markAbsentees, 300000);
+
+</script>
+</body>
+</html>

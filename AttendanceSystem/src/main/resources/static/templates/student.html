@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Portal - A&E System</title>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .announcement-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid #e2e8f0;
+        }
+        .btn-action {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            border: 1px solid transparent;
+            font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .btn-action-archive {
+            background-color: #f1f5f9;
+            color: #475569;
+        }
+        .btn-action-archive:hover { background-color: #e2e8f0; }
+        .btn-action-delete {
+            background-color: #fee2e2;
+            color: #b91c1c;
+        }
+        .btn-action-delete:hover { background-color: #fecaca; }
+        .page-header-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+    </style>
+</head>
+<body>
+<div id="notification-container"></div>
+<div class="portal-layout-no-sidebar">
+    <header class="main-header">
+        <div class="header-branding">
+            <img src="ccgc logo.jpg" alt="Student Portal Logo" class="logo"/>
+            <h2>Student Portal</h2>
+        </div>
+        <div class="header-user-menu">
+            <span class="user-welcome">Welcome, <strong id="user-name">Student</strong></span>
+            <button id="logout-btn" class="btn-logout" title="Logout"><i data-lucide="log-out"></i></button>
+        </div>
+    </header>
+    <nav class="top-nav">
+        <button class="top-nav-link active" id="nav-announcements">
+            <i data-lucide="megaphone"></i>
+            <span>Announcements</span>
+        </button>
+        <button class="top-nav-link" id="nav-student-qr">
+            <i data-lucide="qr-code"></i>
+            <span>My QR Code</span>
+        </button>
+        <button class="top-nav-link" id="nav-scan-eval">
+            <i data-lucide="scan-line"></i>
+            <span>Scan Evaluation</span>
+        </button>
+    </nav>
+    <main id="main-content-container" class="main-content">
+    </main>
+</div>
+
+<script src="shared.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // Ang API_URL ay dapat nanggagaling sa shared.js
+        const API_BASE_URL = window.API_URL || 'http://localhost:8080/api';
+
+        const currentUser = JSON.parse(sessionStorage.getItem('aesUser'));
+        if (!currentUser || currentUser.role !== 'student') {
+            window.location.href = 'index.html';
+            return;
+        }
+
+        // --- TINANGGAL ANG LOCALSTORAGE SAMPLE DATA DITO ---
+
+        const mainContent = document.getElementById('main-content-container');
+        let html5QrCode = null;
+        let announcementView = 'active'; // 'active' or 'archived'
+
+        const navAnnouncements = document.getElementById('nav-announcements');
+        const navStudentQr = document.getElementById('nav-student-qr');
+        const navScanEval = document.getElementById('nav-scan-eval');
+
+        const stopScanner = () => {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().catch(err => console.warn("Scanner stop failed.", err));
+                html5QrCode = null;
+            }
+        };
+
+        const setActive = (element) => {
+            document.querySelectorAll('.top-nav-link').forEach(link => link.classList.remove('active'));
+            if (element) element.classList.add('active');
+        };
+
+        const renderContent = (content) => {
+            stopScanner();
+            mainContent.innerHTML = content;
+            lucide.createIcons();
+        };
+
+        // --- GUMAGAMIT NG FETCH PARA KUMUHA SA API ---
+        const renderAnnouncements = async () => {
+            setActive(navAnnouncements);
+
+            const isArchivedView = announcementView === 'archived';
+            const toggleButtonText = isArchivedView ? 'View Active Announcements' : 'View Archived';
+            const toggleButtonIcon = isArchivedView ? 'archive-restore' : 'archive';
+
+            let content = `
+            <div class="page-header-container">
+                <h1 class="page-header">${isArchivedView ? 'Archived' : 'News &'} Announcements</h1>
+                <button id="toggle-archive-view" class="btn-secondary">
+                    <i data-lucide="${toggleButtonIcon}"></i>${toggleButtonText}
+                </button>
+            </div>
+            <div class="announcement-list" id="announcement-list-loader">
+                <div class="card"><p>Loading announcements...</p></div>
+            </div>`;
+
+            renderContent(content);
+
+            let announcementsToDisplay = [];
+            try {
+                // --- KUMUKUHA NG DATA SA JAVA API ---
+                const fetchUrl = isArchivedView
+                    ? `${API_BASE_URL}/announcements/archived`
+                    : `${API_BASE_URL}/announcements/active`;
+
+                const response = await fetch(fetchUrl);
+                if (!response.ok) {
+                    // Ito ang error na nakikita mo sa screenshot
+                    throw new Error('Could not load announcements from server.');
+                }
+
+                announcementsToDisplay = await response.json();
+            } catch (error) {
+                console.error(error);
+                document.getElementById('announcement-list-loader').innerHTML =
+                    `<div class="card"><p style="color: red;">Error: Could not load announcements from server.</p></div>`;
+                return;
+            }
+
+            // --- IDI-DISPLAY ANG DATA GALING SA API ---
+            const listContainer = document.getElementById('announcement-list-loader');
+            listContainer.id = "announcement-list";
+
+            if (announcementsToDisplay.length === 0) {
+                listContainer.innerHTML = `<div class="card"><p>No ${isArchivedView ? 'archived' : ''} announcements at this time.</p></div>`;
+            } else {
+                listContainer.innerHTML = ''; // Linisin ang "Loading"
+                announcementsToDisplay.forEach(item => {
+                    // `item.timestamp` ay galing sa Java
+                    const postDate = new Date(item.timestamp).toLocaleDateString('en-US', {
+                        year: 'numeric', month: 'long', day: 'numeric'
+                    });
+
+                    const archiveButtonText = item.archived ? 'Unarchive' : 'Archive';
+                    const archiveButtonIcon = item.archived ? 'archive-restore' : 'archive';
+
+                    listContainer.innerHTML += `
+                    <div class="announcement-card">
+                        <div class="announcement-header">
+                            <span class="announcement-badge notice">Notice</span>
+                            <span class="announcement-date">Posted by ${item.author} on ${postDate}</span>
+                        </div>
+                        <h3 class="announcement-title">${item.title}</h3>
+                        <p class="announcement-content">${item.content}</p>
+                        <div class="announcement-actions">
+                             <button class="btn-action btn-action-archive" data-id="${item.id}" data-action="archive">
+                                 <i data-lucide="${archiveButtonIcon}" class="icon-sm"></i>
+                                 <span>${archiveButtonText}</span>
+                             </button>
+                             <button class="btn-action btn-action-delete" data-id="${item.id}" data-action="delete">
+                                 <i data-lucide="trash-2" class="icon-sm"></i>
+                                 <span>Delete</span>
+                             </button>
+                        </div>
+                    </div>`;
+                });
+            }
+            lucide.createIcons();
+        };
+
+        const renderStudentQR = () => {
+            setActive(navStudentQr);
+            const content = `
+            <div class="card content-card">
+                <h1 class="page-header">My Attendance QR Code</h1>
+                <div id="student-qr-container" class="qr-container"></div>
+                <p class="card-subtitle">Present this to your professor for attendance.</p>
+            </div>`;
+            renderContent(content);
+            new QRCode(document.getElementById('student-qr-container'), { text: currentUser.username, width: 256, height: 256, colorDark: "#1e293b", colorLight: "#ffffff" });
+        };
+
+        const renderEvaluationScanner = () => {
+            setActive(navScanEval);
+            const content = `
+            <div class="card content-card">
+                 <h1 class="page-header">Scan Evaluation Form</h1>
+                 <div id="evaluation-scanner-container">
+                     <div id="evaluation-scanner" class="scanner-viewport"></div>
+                 </div>
+                 <div id="scanner-status" class="scanner-status"></div>
+            </div>`;
+            renderContent(content);
+            startScanner();
+        };
+
+        const startScanner = () => {
+            const statusDiv = document.getElementById('scanner-status');
+            if(!statusDiv) return;
+            statusDiv.innerHTML = 'Starting camera...';
+            html5QrCode = new Html5Qrcode("evaluation-scanner");
+            html5QrCode.start(
+                { facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 250 } },
+                onScanSuccess, (error) => { /* ignore */ }
+            ).catch(err => {
+                statusDiv.innerHTML = '<b class="text-red-500">Camera permission denied.</b><br>Please allow camera access in your browser settings.';
+            });
+        };
+
+        const onScanSuccess = (decodedText) => {
+            stopScanner();
+            const mainCard = mainContent.querySelector('.card');
+            mainCard.innerHTML = `
+            <div class="scan-success">
+                <i data-lucide="check-circle"></i>
+                <p class="scan-success-title">Evaluation Link Found!</p>
+                <p class="scan-success-url">${decodedText}</p>
+                <a href="${decodedText}" target="_blank" class="btn-primary">
+                    <i data-lucide="external-link"></i>Open Evaluation
+                </a>
+                <button id="scan-another-btn" class="btn-secondary">Scan Another QR Code</button>
+            </div>`;
+            lucide.createIcons();
+        };
+
+        // --- Event Listeners ---
+        navAnnouncements.addEventListener('click', (e) => { e.preventDefault(); renderAnnouncements(); });
+        navStudentQr.addEventListener('click', (e) => { e.preventDefault(); renderStudentQR(); });
+        navScanEval.addEventListener('click', (e) => { e.preventDefault(); renderEvaluationScanner(); });
+
+        // --- MAIN EVENT LISTENER - KUMOKONEKTA SA API ---
+        mainContent.addEventListener('click', async (e) => {
+
+            if (e.target.closest('#scan-another-btn')) {
+                e.preventDefault();
+                renderEvaluationScanner();
+            }
+
+            const actionButton = e.target.closest('[data-action]');
+            if (actionButton) {
+                const announcementId = actionButton.dataset.id;
+                const action = actionButton.dataset.action;
+
+                // --- TATAWAG SA DELETE API ---
+                if (action === 'delete') {
+                    if (confirm('Are you sure you want to permanently delete this announcement?')) {
+                        try {
+                            const response = await fetch(`${API_BASE_URL}/announcements/${announcementId}`, {
+                                method: 'DELETE'
+                            });
+                            if (!response.ok) throw new Error('Failed to delete.');
+
+                            window.showNotification('Announcement deleted successfully.', 'success');
+                            renderAnnouncements(); // Refresh
+                        } catch (error) {
+                            console.error(error);
+                            window.showNotification('Error deleting announcement.', 'error');
+                        }
+                    }
+                }
+
+                // --- TATAWAG SA ARCHIVE API ---
+                else if (action === 'archive') {
+                    try {
+                        const response = await fetch(`${API_BASE_URL}/announcements/${announcementId}/toggle-archive`, {
+                            method: 'PUT'
+                        });
+                        if (!response.ok) throw new Error('Failed to update status.');
+
+                        const updatedItem = await response.json();
+                        const actionText = updatedItem.archived ? 'archived' : 'unarchived';
+                        window.showNotification(`Announcement ${actionText}.`, 'info');
+                        renderAnnouncements(); // Refresh
+                    } catch (error) {
+                        console.error(error);
+                        window.showNotification('Error updating announcement status.', 'error');
+                    }
+                }
+            }
+
+            if (e.target.closest('#toggle-archive-view')) {
+                announcementView = (announcementView === 'active') ? 'archived' : 'active';
+                renderAnnouncements();
+            }
+        });
+
+        // Initial Load
+        renderAnnouncements();
+    });
+</script>
+</body>
+</html>
